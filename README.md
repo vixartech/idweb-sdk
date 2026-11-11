@@ -1,9 +1,16 @@
-# Vixar ID JavaScript SDK (work in progress)
+# Vixar ID JavaScript SDK (alpha)
 
 Framework-independent OpenID Connect authorization-code client for public OAuth
-clients. This package is not released. It uses `oauth4webapi` for OAuth/OIDC
+clients. This is an alpha preview; its API may change and production use requires
+independent integration and security verification. It uses `oauth4webapi` for OAuth/OIDC
 processing and has no other runtime dependencies. The client relies on Web
 Crypto and Fetch; test each target runtime before claiming support.
+
+Install the preview:
+
+```sh
+npm install @vixartech/idweb-sdk@next
+```
 
 Configure an exact callback URL in Vixar ID, discover the trusted issuer and
 start a login:
