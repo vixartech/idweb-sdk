@@ -14,6 +14,7 @@ let challenge;
 let corruptSignature = false;
 let requireSecret = false;
 let refreshSubject = null;
+let claimOverrides = {};
 
 function jwt(claims) {
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -60,7 +61,8 @@ const server = createServer(async (request, response) => {
     }
     const now = Math.floor(Date.now() / 1000);
     response.end(JSON.stringify({ access_token: 'access', token_type: 'Bearer', expires_in: 300,
-      id_token: jwt({ iss: issuer, sub: 'user', aud: 'app', iat: now, exp: now + 300, nonce: transaction.nonce }),
+      id_token: jwt({ iss: issuer, sub: 'user', aud: 'app', iat: now, exp: now + 300, nonce: transaction.nonce,
+        ...claimOverrides }),
     }));
   } else {
     response.writeHead(404).end();
@@ -90,6 +92,13 @@ test('login uses PKCE, validates the signed ID token and rejects an incorrect st
   const result = await client.complete(`${issuer}/callback?code=code&state=${transaction.state}`, transaction);
   assert.equal(result.claims.sub, 'user');
   assert.equal(result.tokens.access_token, 'access');
+  for (const claims of [
+    { aud: 'other-app' }, { iss: 'https://other.example' }, { exp: Math.floor(Date.now() / 1000) - 60 },
+  ]) {
+    claimOverrides = claims;
+    await assert.rejects(client.complete(`${issuer}/callback?code=code&state=${transaction.state}`, transaction));
+  }
+  claimOverrides = {};
   corruptSignature = true;
   await assert.rejects(client.complete(`${issuer}/callback?code=code&state=${transaction.state}`, transaction));
   corruptSignature = false;
