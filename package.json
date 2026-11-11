@@ -1,9 +1,8 @@
 {
   "name": "@vixartech/idweb-sdk",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.1",
   "type": "module",
   "license": "Apache-2.0",
-  "private": true,
   "engines": {
     "node": ">=20.19"
   },
@@ -13,9 +12,18 @@
     "test": "pnpm build && node --test test/*.test.mjs"
   },
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
-    "./browser": { "types": "./dist/browser.d.ts", "import": "./dist/browser.js" },
-    "./server": { "types": "./dist/server.d.ts", "import": "./dist/server.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    }
   },
   "files": [
     "dist",
@@ -26,5 +34,18 @@
   },
   "devDependencies": {
     "typescript": "5.9.3"
+  },
+  "description": "Framework-independent OpenID Connect client for Vixar ID",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vixartech/idweb-sdk.git"
+  },
+  "homepage": "https://github.com/vixartech/idweb-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/vixartech/idweb-sdk/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "next"
   }
 }
