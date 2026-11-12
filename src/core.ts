@@ -1,5 +1,7 @@
 import * as oauth from 'oauth4webapi';
 
+const responseParameters = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss', 'session_state'];
+
 /** Configuration for a public OAuth client. Never put a client secret in browser code. */
 export interface ClientOptions {
   issuer: string;
@@ -47,7 +49,7 @@ class OidcClient implements Client {
     const redirect = new URL(options.redirectUri);
     if (!options.clientId || issuer.username || issuer.password || issuer.search || issuer.hash ||
         !secureOrLoopback(issuer) || !secureOrLoopback(redirect) || redirect.username ||
-        redirect.password || redirect.search || redirect.hash) {
+        redirect.password || redirect.hash || responseParameters.some((key) => redirect.searchParams.has(key))) {
       throw new TypeError('Invalid client configuration');
     }
     const requestOptions = { [oauth.allowInsecureRequests]: issuer.protocol === 'http:' };
@@ -75,7 +77,7 @@ class OidcClient implements Client {
       codeVerifier: oauth.generateRandomCodeVerifier(),
     };
     const url = new URL(this.server.authorization_endpoint!);
-    url.search = new URLSearchParams({
+    const params = new URLSearchParams({
       client_id: this.client.client_id,
       redirect_uri: this.redirectUri,
       response_type: 'code',
@@ -84,7 +86,11 @@ class OidcClient implements Client {
       nonce: transaction.nonce,
       code_challenge: await oauth.calculatePKCECodeChallenge(transaction.codeVerifier),
       code_challenge_method: 'S256',
-    }).toString();
+    });
+    for (const [key, value] of params) {
+      if (url.searchParams.has(key)) throw new Error('Authorization endpoint conflicts with request parameters');
+      url.searchParams.append(key, value);
+    }
     return { url: url.href, transaction };
   }
 
@@ -92,7 +98,8 @@ class OidcClient implements Client {
   async complete(callback: string, transaction: LoginTransaction): Promise<LoginResult> {
     const actual = new URL(callback);
     const expected = new URL(this.redirectUri);
-    if (actual.origin !== expected.origin || actual.pathname !== expected.pathname || actual.hash ||
+    if (actual.origin !== expected.origin || actual.pathname !== expected.pathname || actual.hash || actual.username || actual.password ||
+        !retainsQuery(actual.searchParams, expected.searchParams) ||
         !validProof(transaction.state) || !validProof(transaction.nonce) || !validProof(transaction.codeVerifier)) {
       throw new TypeError('Invalid login callback or transaction');
     }
@@ -143,6 +150,16 @@ class OidcClient implements Client {
     }
     return tokens;
   }
+}
+
+function retainsQuery(actual: URLSearchParams, expected: URLSearchParams): boolean {
+  for (const key of new Set(expected.keys())) {
+    const actualValues = actual.getAll(key);
+    const expectedValues = expected.getAll(key);
+    if (actualValues.length !== expectedValues.length ||
+        expectedValues.some((value, index) => actualValues[index] !== value)) return false;
+  }
+  return true;
 }
 
 export async function discoverClient(options: ClientOptions, auth: oauth.ClientAuth): Promise<Client> {
