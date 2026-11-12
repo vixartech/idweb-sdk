@@ -29,7 +29,7 @@ export interface LoginResult {
 export interface Client {
   start(): Promise<LoginStart>;
   complete(callback: string, transaction: LoginTransaction): Promise<LoginResult>;
-  refresh(refreshToken: string, expectedSubject: string): Promise<oauth.TokenEndpointResponse>;
+  refresh(refreshToken: string, original: oauth.IDToken): Promise<oauth.TokenEndpointResponse>;
 }
 
 class OidcClient implements Client {
@@ -107,13 +107,25 @@ class OidcClient implements Client {
     });
     await oauth.validateApplicationLevelSignature(this.server, response, requestOptions);
     const claims = oauth.getValidatedIdTokenClaims(tokens);
-    if (!claims || tokens.token_type !== 'bearer') throw new Error('Invalid token response');
+    if (!claims || !validIdentity(claims, this.server.issuer, this.client.client_id) || tokens.token_type !== 'bearer') {
+      throw new Error('Invalid token response');
+    }
     return { tokens, claims };
   }
 
-  /** Refresh tokens. Serialize refreshes and atomically store rotated refresh tokens. */
-  async refresh(refreshToken: string, expectedSubject: string): Promise<oauth.TokenEndpointResponse> {
-    if (!refreshToken || !expectedSubject) throw new TypeError('Invalid refresh request');
+  /** Refresh tokens using the trusted claims from the original verified login. */
+  async refresh(refreshToken: string, original: oauth.IDToken): Promise<oauth.TokenEndpointResponse> {
+    if (!refreshToken || !validIdentity(original, this.server.issuer, this.client.client_id) || !original.nonce) {
+      throw new TypeError('Invalid refresh request');
+    }
+    const previous = {
+      iss: original.iss,
+      sub: original.sub,
+      aud: Array.isArray(original.aud) ? [...original.aud] : original.aud,
+      azp: original.azp,
+      nonce: original.nonce,
+      auth_time: original.auth_time,
+    };
     const requestOptions = { [oauth.allowInsecureRequests]: new URL(this.server.issuer).protocol === 'http:' };
     const response = await oauth.refreshTokenGrantRequest(this.server, this.client, this.auth, refreshToken, requestOptions);
     const tokens = await oauth.processRefreshTokenResponse(this.server, this.client, response);
@@ -121,7 +133,13 @@ class OidcClient implements Client {
     if (tokens.id_token) {
       await oauth.validateApplicationLevelSignature(this.server, response, requestOptions);
       const claims = oauth.getValidatedIdTokenClaims(tokens);
-      if (!claims || claims.sub !== expectedSubject) throw new Error('Invalid refreshed identity');
+      if (!claims || !validIdentity(claims, this.server.issuer, this.client.client_id) ||
+          claims.iss !== previous.iss || claims.sub !== previous.sub ||
+          !sameAudience(claims.aud, previous.aud) || claims.azp !== previous.azp ||
+          (claims.nonce !== undefined && claims.nonce !== previous.nonce) ||
+          (claims.auth_time !== undefined && claims.auth_time !== previous.auth_time)) {
+        throw new Error('Invalid refreshed identity');
+      }
     }
     return tokens;
   }
@@ -138,4 +156,23 @@ function secureOrLoopback(url: URL): boolean {
 
 function validProof(value: string): boolean {
   return /^[A-Za-z0-9._~-]{43,128}$/.test(value);
+}
+
+function validIdentity(claims: oauth.IDToken, issuer: string, clientId: string): boolean {
+  if (!claims || claims.iss !== issuer || typeof claims.sub !== 'string' || !claims.sub ||
+      typeof claims.iat !== 'number' || !Number.isFinite(claims.iat) || claims.iat > Date.now() / 1000 + 60 ||
+      (claims.azp !== undefined && claims.azp !== clientId) ||
+      (claims.nonce !== undefined && (typeof claims.nonce !== 'string' || !claims.nonce)) ||
+      (claims.auth_time !== undefined && (typeof claims.auth_time !== 'number' || !Number.isFinite(claims.auth_time)))) {
+    return false;
+  }
+  const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  return audience.length > 0 && audience.every((value) => typeof value === 'string' && value.length > 0) &&
+    audience.includes(clientId) && (audience.length === 1 || claims.azp === clientId);
+}
+
+function sameAudience(left: string | string[], right: string | string[]): boolean {
+  const a = new Set(Array.isArray(left) ? left : [left]);
+  const b = new Set(Array.isArray(right) ? right : [right]);
+  return a.size === b.size && [...a].every((audience) => b.has(audience));
 }
