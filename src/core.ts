@@ -27,11 +27,17 @@ export interface LoginResult {
   claims: oauth.IDToken;
 }
 
+/** The refreshed tokens and, when returned by the provider, verified identity claims. */
+export interface RefreshResult {
+  tokens: oauth.TokenEndpointResponse;
+  claims?: oauth.IDToken;
+}
+
 /** A framework-independent OpenID Connect client. */
 export interface Client {
   start(): Promise<LoginStart>;
   complete(callback: string, transaction: LoginTransaction): Promise<LoginResult>;
-  refresh(refreshToken: string, original: oauth.IDToken): Promise<oauth.TokenEndpointResponse>;
+  refresh(refreshToken: string, original: oauth.IDToken): Promise<RefreshResult>;
 }
 
 class OidcClient implements Client {
@@ -121,7 +127,7 @@ class OidcClient implements Client {
   }
 
   /** Refresh tokens using the trusted claims from the original verified login. */
-  async refresh(refreshToken: string, original: oauth.IDToken): Promise<oauth.TokenEndpointResponse> {
+  async refresh(refreshToken: string, original: oauth.IDToken): Promise<RefreshResult> {
     if (!refreshToken || !validIdentity(original, this.server.issuer, this.client.client_id) || !original.nonce) {
       throw new TypeError('Invalid refresh request');
     }
@@ -147,8 +153,10 @@ class OidcClient implements Client {
           (claims.auth_time !== undefined && claims.auth_time !== previous.auth_time)) {
         throw new Error('Invalid refreshed identity');
       }
+
+      return { tokens, claims };
     }
-    return tokens;
+    return { tokens };
   }
 }
 
