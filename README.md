@@ -6,7 +6,7 @@ independent integration and security verification. It uses `oauth4webapi` for OA
 processing and has no other runtime dependencies. The client relies on Web
 Crypto and Fetch; test each target runtime before claiming support.
 
-The GitHub main branch contains the upcoming `0.1.0-alpha.2` API, which is not
+The GitHub main branch contains the upcoming `0.1.0-alpha.3` API, which is not
 yet published to npm. Until it is available, `@next` installs `0.1.0-alpha.1`;
 see the [alpha.1 README](https://github.com/vixartech/idweb-sdk/tree/v0.1.0-alpha.1#readme)
 for that API. Alpha.1 does not validate all identity-continuity requirements on
@@ -52,6 +52,11 @@ and an HttpOnly session when an app has a backend. Do not place a confidential
 client secret in browser code. Handle callback errors and remove the callback
 query from browser history after processing; do not load third-party resources
 on the callback page.
+
+Authorization endpoint query parameters are retained. A registered callback
+URL may also contain fixed query parameters; those values must be present and
+unchanged in the callback. OAuth response parameter names cannot be used as
+fixed callback parameters.
 
 ### Browser button and callback
 
