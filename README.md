@@ -6,6 +6,12 @@ independent integration and security verification. It uses `oauth4webapi` for OA
 processing and has no other runtime dependencies. The client relies on Web
 Crypto and Fetch; test each target runtime before claiming support.
 
+The GitHub main branch contains the upcoming `0.1.0-alpha.2` API, which is not
+yet published to npm. Until it is available, `@next` installs `0.1.0-alpha.1`;
+see the [alpha.1 README](https://github.com/vixartech/idweb-sdk/tree/v0.1.0-alpha.1#readme)
+for that API. Alpha.1 does not validate all identity-continuity requirements on
+refresh, so do not use a refreshed ID token to establish identity.
+
 Install the preview:
 
 ```sh
