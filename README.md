@@ -52,10 +52,13 @@ For a confidential server-side client, import `discoverServer` from
 above. Store the transaction in an HttpOnly, browser-bound, short-lived session
 and consume it once. The server entry never needs to be imported by the browser.
 
-If the provider issues refresh tokens, `client.refresh(token, subject)` can
-exchange one. Serialize concurrent refreshes and atomically persist a rotated
-refresh token. Pass the previously verified subject; any ID token in the refresh
-response is signature-checked and must have the same subject. Storage and
-application-session lifetime are the integrator's responsibility.
+If the provider issues refresh tokens, `client.refresh(token, originalClaims)`
+can exchange one. Pass the claims returned by the original successful `complete`
+call, stored in trusted application session storage. Serialize concurrent
+refreshes and atomically persist a rotated refresh token. When a new ID token is
+present, the SDK verifies its signature and checks continuity with the original
+identity. If validation fails after the provider rotates a refresh token, start a
+new login; retrying the old token can fail or revoke the token family. Storage
+and application-session lifetime are the integrator's responsibility.
 
 Development: Node.js 20.19 or later, `pnpm install`, then `pnpm test`.

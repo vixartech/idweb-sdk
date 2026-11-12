@@ -14,6 +14,7 @@ let challenge;
 let corruptSignature = false;
 let requireSecret = false;
 let refreshSubject = null;
+let refreshOverrides = {};
 let claimOverrides = {};
 
 function jwt(claims) {
@@ -48,7 +49,7 @@ const server = createServer(async (request, response) => {
         return;
       }
       const now = Math.floor(Date.now() / 1000);
-      const idToken = refreshSubject && jwt({ iss: issuer, sub: refreshSubject, aud: 'app', iat: now, exp: now + 300 });
+      const idToken = refreshSubject && jwt({ iss: issuer, sub: refreshSubject, aud: 'app', iat: now, exp: now + 300, ...refreshOverrides });
       response.end(JSON.stringify({ access_token: 'renewed', token_type: 'Bearer', refresh_token: 'new', expires_in: 300,
         ...(idToken ? { id_token: idToken } : {}),
       }));
@@ -94,6 +95,7 @@ test('login uses PKCE, validates the signed ID token and rejects an incorrect st
   assert.equal(result.tokens.access_token, 'access');
   for (const claims of [
     { aud: 'other-app' }, { iss: 'https://other.example' }, { exp: Math.floor(Date.now() / 1000) - 60 },
+    { sub: '' }, { azp: 'other-app' }, { iat: Math.floor(Date.now() / 1000) + 3600 },
   ]) {
     claimOverrides = claims;
     await assert.rejects(client.complete(`${issuer}/callback?code=code&state=${transaction.state}`, transaction));
@@ -141,16 +143,43 @@ test('server entry authenticates a confidential client during code exchange', as
   transaction = start.transaction;
   challenge = new URL(start.url).searchParams.get('code_challenge');
   requireSecret = true;
+  const authTime = Math.floor(Date.now() / 1000) - 60;
+  claimOverrides = { auth_time: authTime };
   try {
     const result = await client.complete(`${issuer}/callback?code=code&state=${transaction.state}`, transaction);
     assert.equal(result.claims.sub, 'user');
-    const refreshed = await client.refresh('old', result.claims.sub);
+    const refreshed = await client.refresh('old', result.claims);
     assert.equal(refreshed.access_token, 'renewed');
     assert.equal(refreshed.refresh_token, 'new');
+    refreshSubject = 'user';
+    refreshOverrides = { nonce: transaction.nonce, auth_time: authTime };
+    assert.equal((await client.refresh('old', result.claims)).access_token, 'renewed');
+    for (const overrides of [
+      { nonce: 'other-transaction' },
+      { auth_time: authTime + 1 },
+      { aud: ['app', 'other-app'], azp: 'app' },
+      { azp: 'app' },
+      { azp: 'other-app' },
+      { iss: 'https://other.example' },
+      { iat: Math.floor(Date.now() / 1000) + 3600 },
+    ]) {
+      refreshOverrides = overrides;
+      await assert.rejects(client.refresh('old', result.claims));
+    }
+    refreshOverrides = {};
     refreshSubject = 'other-user';
+    await assert.rejects(client.refresh('old', result.claims));
+    refreshSubject = 'user';
+    corruptSignature = true;
+    await assert.rejects(client.refresh('old', result.claims));
+    corruptSignature = false;
+    await assert.rejects(client.refresh('old', { ...result.claims, iss: 'https://other.example' }));
     await assert.rejects(client.refresh('old', result.claims.sub));
   } finally {
     requireSecret = false;
     refreshSubject = null;
+    refreshOverrides = {};
+    claimOverrides = {};
+    corruptSignature = false;
   }
 });
