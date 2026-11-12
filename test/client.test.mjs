@@ -177,11 +177,14 @@ test('server entry authenticates a confidential client during code exchange', as
     const result = await client.complete(`${issuer}/callback?code=code&state=${transaction.state}`, transaction);
     assert.equal(result.claims.sub, 'user');
     const refreshed = await client.refresh('old', result.claims);
-    assert.equal(refreshed.access_token, 'renewed');
-    assert.equal(refreshed.refresh_token, 'new');
+    assert.equal(refreshed.tokens.access_token, 'renewed');
+    assert.equal(refreshed.tokens.refresh_token, 'new');
+    assert.equal(refreshed.claims, undefined);
     refreshSubject = 'user';
     refreshOverrides = { nonce: transaction.nonce, auth_time: authTime };
-    assert.equal((await client.refresh('old', result.claims)).access_token, 'renewed');
+    const verifiedRefresh = await client.refresh('old', result.claims);
+    assert.equal(verifiedRefresh.tokens.access_token, 'renewed');
+    assert.equal(verifiedRefresh.claims.sub, result.claims.sub);
     for (const overrides of [
       { nonce: 'other-transaction' },
       { auth_time: authTime + 1 },

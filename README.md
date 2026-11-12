@@ -128,7 +128,9 @@ can exchange one. Pass the claims returned by the original successful `complete`
 call, stored in trusted application session storage. Serialize concurrent
 refreshes and atomically persist a rotated refresh token. When a new ID token is
 present, the SDK verifies its signature and checks continuity with the original
-identity. If validation fails after the provider rotates a refresh token, start a
+identity. The result contains `tokens` and, if an ID token was returned,
+verified `claims`; otherwise `claims` is absent. Continue passing the original
+login claims to future refreshes. If validation fails after the provider rotates a refresh token, start a
 new login; retrying the old token can fail or revoke the token family. Storage
 and application-session lifetime are the integrator's responsibility.
 
