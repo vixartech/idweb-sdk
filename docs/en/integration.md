@@ -123,10 +123,24 @@ The redirect must return to the same tab because its transaction is stored in
 a new login. Handle storage and discovery failures in your application. If you
 have a backend, prefer its server-side OIDC flow and an HttpOnly session.
 
-For a confidential server-side client, import `discoverServer` from
-`@vixartech/idweb-sdk/server` and pass `clientSecret` in addition to the options
-above. Store the transaction in an HttpOnly, browser-bound, short-lived session
-and consume it once. The server entry never needs to be imported by the browser.
+For a confidential server-side client, call `discoverServer` only in trusted server code:
+
+```ts
+import { discoverServer } from '@vixartech/idweb-sdk/server';
+
+const client = await discoverServer({
+  issuer: 'https://id.vixar.cc',
+  clientId: 'YOUR_CLIENT_ID',
+  clientSecret: process.env.VIXAR_CLIENT_SECRET!,
+  redirectUri: 'https://example.com/auth/callback',
+  scopes: ['profile', 'email'],
+});
+const { url, transaction } = await client.start();
+// Store transaction in a short-lived server session bound to this browser.
+// Then redirect the browser to url.
+```
+
+On callback, atomically consume that transaction, reconstruct the absolute callback URL from trusted configuration and the request query, then call `await client.complete(callbackURL, transaction)`. Create your own application session with a secure, HttpOnly, host-only cookie and CSRF protection. Never import the server entry into browser code or expose its secret.
 
 If the provider issues refresh tokens, `client.refresh(token, originalClaims)`
 can exchange one. Pass the claims returned by the original successful `complete`

@@ -7,6 +7,7 @@
 - [Настройте клиент](#настройте-клиент)
 - [Добавьте кнопку входа](#добавьте-кнопку-входа)
 - [Обработайте возврат](#обработайте-возврат)
+- [Серверный JavaScript](#серверный-javascript)
 - [Что остаётся приложению](#что-остаётся-приложению)
 
 ## Создайте приложение
@@ -80,6 +81,27 @@ try {
 ```
 
 `finishLogin` использует попытку один раз и проверяет ответ. Для идентификации используйте `sub`, а не изменяемое имя или адрес почты. Не выводите и не отправляйте в журналы код, токены или секреты.
+
+## Серверный JavaScript
+
+Для серверного OAuth-клиента используйте отдельную точку импорта только на сервере:
+
+```ts
+import { discoverServer } from '@vixartech/idweb-sdk/server';
+
+const client = await discoverServer({
+  issuer: 'https://id.vixar.cc',
+  clientId: 'YOUR_CLIENT_ID',
+  clientSecret: process.env.VIXAR_CLIENT_SECRET!,
+  redirectUri: 'https://example.com/auth/callback',
+  scopes: ['profile', 'email'],
+});
+const { url, transaction } = await client.start();
+// Сохраните transaction в серверной сессии для этого браузера
+// с коротким сроком жизни. Затем перенаправьте браузер на url.
+```
+
+При возврате однократно извлеките попытку, соберите абсолютный callback URL из доверенной конфигурации и параметров запроса и вызовите `await client.complete(callbackURL, transaction)`. Создайте свою сессию с защищённой host-only HttpOnly cookie и защитой от CSRF. Не импортируйте серверный модуль в браузер.
 
 ## Что остаётся приложению
 
