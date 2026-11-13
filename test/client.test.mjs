@@ -87,6 +87,9 @@ test('login uses PKCE, validates the signed ID token and rejects an incorrect st
   assert.equal(authorize.searchParams.get('nonce'), transaction.nonce);
   await assert.rejects(client.complete(`${issuer}/callback?code=code&state=wrong`, transaction));
   await assert.rejects(client.complete(`${issuer}/other?code=code&state=${transaction.state}`, transaction));
+  await assert.rejects(client.complete(`${issuer}/callback?code=code&state=${transaction.state}&state=${transaction.state}`, transaction));
+  await assert.rejects(client.complete(`${issuer}/callback?code=code&code=other&state=${transaction.state}`, transaction));
+  await assert.rejects(client.complete(`${issuer}/callback?error=access_denied&state=${transaction.state}`, transaction));
   await assert.rejects(client.complete(`${issuer}/callback?code=code&state=${transaction.state}`,
     { ...transaction, nonce: 'x'.repeat(43) }));
   await assert.rejects(client.complete(`${issuer}/callback?code=code&state=${transaction.state}`,
@@ -163,6 +166,19 @@ test('browser helper consumes a tab-bound transaction exactly once', async () =>
   values.set(key, JSON.stringify(expired));
   await assert.rejects(finishLogin(client, `${issuer}/callback?code=code&state=${expiredState}`, storage));
   assert.equal(values.has(key), false);
+
+  const malformedAuthorize = new URL(await beginLogin(client, storage));
+  const malformedState = malformedAuthorize.searchParams.get('state');
+  const malformedKey = `vixar-id-login:${malformedState}`;
+  values.set(malformedKey, '{');
+  await assert.rejects(finishLogin(client, `${issuer}/callback?code=code&state=${malformedState}`, storage));
+  assert.equal(values.has(malformedKey), false);
+
+  const deniedAuthorize = new URL(await beginLogin(client, storage));
+  const deniedState = deniedAuthorize.searchParams.get('state');
+  const deniedKey = `vixar-id-login:${deniedState}`;
+  await assert.rejects(finishLogin(client, `${issuer}/callback?error=access_denied&state=${deniedState}`, storage));
+  assert.equal(values.has(deniedKey), false);
 });
 
 test('server entry authenticates a confidential client during code exchange', async () => {
