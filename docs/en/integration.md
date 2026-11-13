@@ -153,4 +153,4 @@ login claims to future refreshes. If validation fails after the provider rotates
 new login; retrying the old token can fail or revoke the token family. Storage
 and application-session lifetime are the integrator's responsibility.
 
-Development: Node.js 20.19 or later, `pnpm install`, then `pnpm test`.
+Development: Node.js 20.19 or later, `pnpm install`, then `pnpm test`. Use a currently supported and patched Node.js release.
