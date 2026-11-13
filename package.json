@@ -9,7 +9,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepack": "tsc -p tsconfig.json",
-    "test": "pnpm build && node --test test/*.test.mjs"
+    "test": "pnpm build && node --test tools/test/*.test.mjs",
+    "check": "make ts/lib/check",
+    "check:ci": "pnpm run check"
   },
   "exports": {
     ".": {
@@ -36,7 +38,8 @@
     "oauth4webapi": "3.8.8"
   },
   "devDependencies": {
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@biomejs/biome": "2.3.13"
   },
   "description": "Framework-independent OpenID Connect client for Vixar ID",
   "repository": {
