@@ -6,16 +6,17 @@ independent integration and security verification. It uses `oauth4webapi` for OA
 processing and has no other runtime dependencies. The client relies on Web
 Crypto and Fetch; test each target runtime before claiming support.
 
-The GitHub main branch contains the upcoming `0.1.0-alpha.3` API, which is not
-yet published to npm. Until it is available, `@next` installs `0.1.0-alpha.1`;
-see the [alpha.1 README](https://github.com/vixartech/idweb-sdk/tree/v0.1.0-alpha.1#readme)
-for that API. Alpha.1 does not validate all identity-continuity requirements on
-refresh, so do not use a refreshed ID token to establish identity.
+This README describes `0.1.0-alpha.3`. Check the npm registry for available
+versions before installing; a repository preview can precede publication.
+For the alpha.1 API, see the
+[alpha.1 README](https://github.com/vixartech/idweb-sdk/tree/v0.1.0-alpha.1#readme).
+Alpha.1 does not validate all identity-continuity requirements on refresh, so
+do not use a refreshed ID token from that version to establish identity.
 
 Install the preview:
 
 ```sh
-npm install @vixartech/idweb-sdk@next
+npm install @vixartech/idweb-sdk@0.1.0-alpha.3
 ```
 
 Configure an exact callback URL in Vixar ID, discover the trusted issuer and
