@@ -1,6 +1,14 @@
 import * as oauth from 'oauth4webapi';
 
-const responseParameters = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss', 'session_state'];
+const responseParameters = [
+  'code',
+  'state',
+  'error',
+  'error_description',
+  'error_uri',
+  'iss',
+  'session_state',
+];
 
 /** Configuration for a public OAuth client. Never put a client secret in browser code. */
 export interface ClientOptions {
@@ -43,6 +51,7 @@ export interface Client {
 class OidcClient implements Client {
   constructor(
     private readonly server: oauth.AuthorizationServer,
+    private readonly authorizationEndpoint: string,
     private readonly client: oauth.Client,
     private readonly redirectUri: string,
     private readonly scopes: readonly string[],
@@ -53,26 +62,51 @@ class OidcClient implements Client {
   static async discover(options: ClientOptions, auth: oauth.ClientAuth): Promise<Client> {
     const issuer = new URL(options.issuer);
     const redirect = new URL(options.redirectUri);
-    if (!options.clientId || issuer.username || issuer.password || issuer.search || issuer.hash ||
-        !secureOrLoopback(issuer) || !secureOrLoopback(redirect) || redirect.username ||
-        redirect.password || redirect.hash || responseParameters.some((key) => redirect.searchParams.has(key))) {
+    if (
+      !options.clientId ||
+      issuer.username ||
+      issuer.password ||
+      issuer.search ||
+      issuer.hash ||
+      !secureOrLoopback(issuer) ||
+      !secureOrLoopback(redirect) ||
+      redirect.username ||
+      redirect.password ||
+      redirect.hash ||
+      responseParameters.some((key) => redirect.searchParams.has(key))
+    ) {
       throw new TypeError('Invalid client configuration');
     }
     const requestOptions = { [oauth.allowInsecureRequests]: issuer.protocol === 'http:' };
     const response = await oauth.discoveryRequest(issuer, requestOptions);
     const server = await oauth.processDiscoveryResponse(issuer, response);
-    if (!server.authorization_endpoint || !server.token_endpoint || !server.jwks_uri ||
-        !server.code_challenge_methods_supported?.includes('S256')) {
+    if (
+      !server.authorization_endpoint ||
+      !server.token_endpoint ||
+      !server.jwks_uri ||
+      !server.code_challenge_methods_supported?.includes('S256')
+    ) {
       throw new Error('Issuer does not provide the required OIDC endpoints and PKCE S256');
     }
-    for (const endpoint of [server.authorization_endpoint, server.token_endpoint, server.jwks_uri]) {
+    for (const endpoint of [
+      server.authorization_endpoint,
+      server.token_endpoint,
+      server.jwks_uri,
+    ]) {
       const url = new URL(endpoint);
       if (!secureOrLoopback(url) || url.username || url.password || url.hash) {
         throw new Error('Issuer advertised an unsafe endpoint');
       }
     }
     const scopes = [...new Set(['openid', ...(options.scopes ?? [])])];
-    return new OidcClient(server, { client_id: options.clientId }, redirect.href, scopes, auth);
+    return new OidcClient(
+      server,
+      server.authorization_endpoint,
+      { client_id: options.clientId },
+      redirect.href,
+      scopes,
+      auth,
+    );
   }
 
   /** Start a login. Persist the transaction securely before redirecting the browser. */
@@ -82,7 +116,7 @@ class OidcClient implements Client {
       nonce: oauth.generateRandomNonce(),
       codeVerifier: oauth.generateRandomCodeVerifier(),
     };
-    const url = new URL(this.server.authorization_endpoint!);
+    const url = new URL(this.authorizationEndpoint);
     const params = new URLSearchParams({
       client_id: this.client.client_id,
       redirect_uri: this.redirectUri,
@@ -94,7 +128,8 @@ class OidcClient implements Client {
       code_challenge_method: 'S256',
     });
     for (const [key, value] of params) {
-      if (url.searchParams.has(key)) throw new Error('Authorization endpoint conflicts with request parameters');
+      if (url.searchParams.has(key))
+        throw new Error('Authorization endpoint conflicts with request parameters');
       url.searchParams.append(key, value);
     }
     return { url: url.href, transaction };
@@ -104,23 +139,48 @@ class OidcClient implements Client {
   async complete(callback: string, transaction: LoginTransaction): Promise<LoginResult> {
     const actual = new URL(callback);
     const expected = new URL(this.redirectUri);
-    if (actual.origin !== expected.origin || actual.pathname !== expected.pathname || actual.hash || actual.username || actual.password ||
-        !retainsQuery(actual.searchParams, expected.searchParams) ||
-        !validProof(transaction.state) || !validProof(transaction.nonce) || !validProof(transaction.codeVerifier)) {
+    if (
+      actual.origin !== expected.origin ||
+      actual.pathname !== expected.pathname ||
+      actual.hash ||
+      actual.username ||
+      actual.password ||
+      !retainsQuery(actual.searchParams, expected.searchParams) ||
+      !validProof(transaction.state) ||
+      !validProof(transaction.nonce) ||
+      !validProof(transaction.codeVerifier)
+    ) {
       throw new TypeError('Invalid login callback or transaction');
     }
     const params = oauth.validateAuthResponse(this.server, this.client, actual, transaction.state);
-    const requestOptions = { [oauth.allowInsecureRequests]: new URL(this.server.issuer).protocol === 'http:' };
+    const requestOptions = {
+      [oauth.allowInsecureRequests]: new URL(this.server.issuer).protocol === 'http:',
+    };
     const response = await oauth.authorizationCodeGrantRequest(
-      this.server, this.client, this.auth, params, this.redirectUri, transaction.codeVerifier, requestOptions,
+      this.server,
+      this.client,
+      this.auth,
+      params,
+      this.redirectUri,
+      transaction.codeVerifier,
+      requestOptions,
     );
-    const tokens = await oauth.processAuthorizationCodeResponse(this.server, this.client, response, {
-      expectedNonce: transaction.nonce,
-      requireIdToken: true,
-    });
+    const tokens = await oauth.processAuthorizationCodeResponse(
+      this.server,
+      this.client,
+      response,
+      {
+        expectedNonce: transaction.nonce,
+        requireIdToken: true,
+      },
+    );
     await oauth.validateApplicationLevelSignature(this.server, response, requestOptions);
     const claims = oauth.getValidatedIdTokenClaims(tokens);
-    if (!claims || !validIdentity(claims, this.server.issuer, this.client.client_id) || tokens.token_type !== 'bearer') {
+    if (
+      !claims ||
+      !validIdentity(claims, this.server.issuer, this.client.client_id) ||
+      tokens.token_type !== 'bearer'
+    ) {
       throw new Error('Invalid token response');
     }
     return { tokens, claims };
@@ -128,7 +188,11 @@ class OidcClient implements Client {
 
   /** Refresh tokens using the trusted claims from the original verified login. */
   async refresh(refreshToken: string, original: oauth.IDToken): Promise<RefreshResult> {
-    if (!refreshToken || !validIdentity(original, this.server.issuer, this.client.client_id) || !original.nonce) {
+    if (
+      !refreshToken ||
+      !validIdentity(original, this.server.issuer, this.client.client_id) ||
+      !original.nonce
+    ) {
       throw new TypeError('Invalid refresh request');
     }
     const previous = {
@@ -139,18 +203,31 @@ class OidcClient implements Client {
       nonce: original.nonce,
       auth_time: original.auth_time,
     };
-    const requestOptions = { [oauth.allowInsecureRequests]: new URL(this.server.issuer).protocol === 'http:' };
-    const response = await oauth.refreshTokenGrantRequest(this.server, this.client, this.auth, refreshToken, requestOptions);
+    const requestOptions = {
+      [oauth.allowInsecureRequests]: new URL(this.server.issuer).protocol === 'http:',
+    };
+    const response = await oauth.refreshTokenGrantRequest(
+      this.server,
+      this.client,
+      this.auth,
+      refreshToken,
+      requestOptions,
+    );
     const tokens = await oauth.processRefreshTokenResponse(this.server, this.client, response);
     if (tokens.token_type !== 'bearer') throw new Error('Invalid token response');
     if (tokens.id_token) {
       await oauth.validateApplicationLevelSignature(this.server, response, requestOptions);
       const claims = oauth.getValidatedIdTokenClaims(tokens);
-      if (!claims || !validIdentity(claims, this.server.issuer, this.client.client_id) ||
-          claims.iss !== previous.iss || claims.sub !== previous.sub ||
-          !sameAudience(claims.aud, previous.aud) || claims.azp !== previous.azp ||
-          (claims.nonce !== undefined && claims.nonce !== previous.nonce) ||
-          (claims.auth_time !== undefined && claims.auth_time !== previous.auth_time)) {
+      if (
+        !claims ||
+        !validIdentity(claims, this.server.issuer, this.client.client_id) ||
+        claims.iss !== previous.iss ||
+        claims.sub !== previous.sub ||
+        !sameAudience(claims.aud, previous.aud) ||
+        claims.azp !== previous.azp ||
+        (claims.nonce !== undefined && claims.nonce !== previous.nonce) ||
+        (claims.auth_time !== undefined && claims.auth_time !== previous.auth_time)
+      ) {
         throw new Error('Invalid refreshed identity');
       }
 
@@ -164,19 +241,27 @@ function retainsQuery(actual: URLSearchParams, expected: URLSearchParams): boole
   for (const key of new Set(expected.keys())) {
     const actualValues = actual.getAll(key);
     const expectedValues = expected.getAll(key);
-    if (actualValues.length !== expectedValues.length ||
-        expectedValues.some((value, index) => actualValues[index] !== value)) return false;
+    if (
+      actualValues.length !== expectedValues.length ||
+      expectedValues.some((value, index) => actualValues[index] !== value)
+    )
+      return false;
   }
   return true;
 }
 
-export async function discoverClient(options: ClientOptions, auth: oauth.ClientAuth): Promise<Client> {
+export async function discoverClient(
+  options: ClientOptions,
+  auth: oauth.ClientAuth,
+): Promise<Client> {
   return OidcClient.discover(options, auth);
 }
 
 function secureOrLoopback(url: URL): boolean {
-  return url.protocol === 'https:' ||
-    (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
+  return (
+    url.protocol === 'https:' ||
+    (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+  );
 }
 
 function validProof(value: string): boolean {
@@ -184,16 +269,28 @@ function validProof(value: string): boolean {
 }
 
 function validIdentity(claims: oauth.IDToken, issuer: string, clientId: string): boolean {
-  if (!claims || claims.iss !== issuer || typeof claims.sub !== 'string' || !claims.sub ||
-      typeof claims.iat !== 'number' || !Number.isFinite(claims.iat) || claims.iat > Date.now() / 1000 + 60 ||
-      (claims.azp !== undefined && claims.azp !== clientId) ||
-      (claims.nonce !== undefined && (typeof claims.nonce !== 'string' || !claims.nonce)) ||
-      (claims.auth_time !== undefined && (typeof claims.auth_time !== 'number' || !Number.isFinite(claims.auth_time)))) {
+  if (
+    !claims ||
+    claims.iss !== issuer ||
+    typeof claims.sub !== 'string' ||
+    !claims.sub ||
+    typeof claims.iat !== 'number' ||
+    !Number.isFinite(claims.iat) ||
+    claims.iat > Date.now() / 1000 + 60 ||
+    (claims.azp !== undefined && claims.azp !== clientId) ||
+    (claims.nonce !== undefined && (typeof claims.nonce !== 'string' || !claims.nonce)) ||
+    (claims.auth_time !== undefined &&
+      (typeof claims.auth_time !== 'number' || !Number.isFinite(claims.auth_time)))
+  ) {
     return false;
   }
   const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  return audience.length > 0 && audience.every((value) => typeof value === 'string' && value.length > 0) &&
-    audience.includes(clientId) && (audience.length === 1 || claims.azp === clientId);
+  return (
+    audience.length > 0 &&
+    audience.every((value) => typeof value === 'string' && value.length > 0) &&
+    audience.includes(clientId) &&
+    (audience.length === 1 || claims.azp === clientId)
+  );
 }
 
 function sameAudience(left: string | string[], right: string | string[]): boolean {

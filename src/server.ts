@@ -1,5 +1,5 @@
 import { ClientSecretBasic } from 'oauth4webapi';
-import { discoverClient, type Client, type ClientOptions } from './core.js';
+import { type Client, type ClientOptions, discoverClient } from './core.js';
 
 /** Discover the issuer using a confidential client. Only call from a trusted server. */
 export function discoverServer(options: ClientOptions & { clientSecret: string }): Promise<Client> {

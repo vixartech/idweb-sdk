@@ -10,4 +10,15 @@
 
 Версия 1.0.0 готовится к выпуску; сейчас в npm опубликована предварительная версия. Её номер, требования и ограничения описаны в [инструкции](docs/ru/integration.md).
 
+## Проверки при разработке
+
+Инициализируйте публичный submodule Platform и запустите общие проверки из корня репозитория:
+
+```sh
+git submodule update --init --recursive
+pnpm install
+make ts/lib/check ts/format/check ts/lint/check ts/test/unit
+make ts/audit
+```
+
 Лицензия: [Apache-2.0](LICENSE).
