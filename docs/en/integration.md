@@ -11,9 +11,7 @@ Framework-independent OpenID Connect authorization-code client for public OAuth
 clients. It uses `oauth4webapi` for OAuth/OIDC processing and has no other runtime dependencies. The client relies on Web
 Crypto and Fetch; test each target runtime before claiming support.
 
-Version 1.0.0 is being prepared and is not published yet. Until the release, use the currently published `0.1.0-alpha.3` when following this guide.
-
-Install the candidate after it has been released:
+Installation command after the 1.0.0 release
 
 ```sh
 npm install @vixartech/idweb-sdk@1.0.0
