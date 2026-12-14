@@ -12,13 +12,12 @@
 
 ## Проверки при разработке
 
-Инициализируйте публичный submodule Platform и запустите общие проверки из корня репозитория:
+Node.js 20.19+ и pnpm
 
 ```sh
-git submodule update --init --recursive
-pnpm install
+pnpm install --frozen-lockfile
 make ts/lib/check ts/format/check ts/lint/check ts/test/unit
-make ts/audit
+pnpm audit --prod
 ```
 
 Лицензия: [Apache-2.0](LICENSE).

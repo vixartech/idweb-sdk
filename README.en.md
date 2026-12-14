@@ -12,13 +12,12 @@ See the [integration guide](docs/en/integration.md) for version 1.0.0 requiremen
 
 ## Development checks
 
-Initialize the public Platform submodule and run the shared checks from the repository root:
+Node.js 20.19+ and pnpm
 
 ```sh
-git submodule update --init --recursive
-pnpm install
+pnpm install --frozen-lockfile
 make ts/lib/check ts/format/check ts/lint/check ts/test/unit
-make ts/audit
+pnpm audit --prod
 ```
 
 Licensed under [Apache-2.0](LICENSE).
