@@ -6,7 +6,7 @@ An OpenID Connect client for browser and server applications. Use it with any fr
 
 - [Sign in with a browser app](docs/en/integration.md#browser-button-and-callback)
 - [Use the framework-independent core](docs/en/integration.md)
-- [Configure a client in Vixar ID](https://id.vixar.cc/docs)
+- [Configure a client in Vixar ID](https://cc.vixar.cc/zYjbW)
 
 See the [integration guide](docs/en/integration.md) for version 1.0.0 requirements and examples.
 
