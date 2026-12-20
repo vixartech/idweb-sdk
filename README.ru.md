@@ -6,7 +6,7 @@
 
 - [Подключить вход в браузере](docs/ru/integration.md)
 - [Обработать callback и ошибки](docs/ru/integration.md#обработайте-возврат)
-- [Создать OAuth-клиент в Vixar ID](https://cc.vixar.cc/B18SM)
+- [Создать OAuth-клиент в Vixar ID](https://cc.vixar.cc/zYjbW)
 
 Требования и примеры для версии 1.0.0 приведены в [инструкции](docs/ru/integration.md).
 
