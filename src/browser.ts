@@ -38,11 +38,12 @@ export async function finishLogin(
   } catch {
     throw new Error('Invalid login transaction');
   }
+  const now = Date.now();
   if (
     !isSavedTransaction(saved) ||
     saved.transaction.state !== state ||
-    saved.expiresAt <= Date.now() ||
-    saved.expiresAt > Date.now() + lifetime
+    saved.expiresAt <= now ||
+    saved.expiresAt > now + lifetime
   ) {
     throw new Error('Invalid or expired login transaction');
   }

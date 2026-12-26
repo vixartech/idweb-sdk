@@ -48,66 +48,59 @@ export interface Client {
   refresh(refreshToken: string, original: oauth.IDToken): Promise<RefreshResult>;
 }
 
+export async function discoverClient(
+  options: ClientOptions,
+  auth: oauth.ClientAuth,
+): Promise<Client> {
+  const issuer = new URL(options.issuer);
+  const redirect = new URL(options.redirectUri);
+  if (
+    !options.clientId ||
+    !safeURL(issuer) ||
+    issuer.search ||
+    !safeURL(redirect) ||
+    responseParameters.some((key) => redirect.searchParams.has(key))
+  ) {
+    throw new TypeError('Invalid client configuration');
+  }
+  const requestOptions = { [oauth.allowInsecureRequests]: issuer.protocol === 'http:' };
+  const response = await oauth.discoveryRequest(issuer, requestOptions);
+  const server = await oauth.processDiscoveryResponse(issuer, response);
+  if (
+    !server.authorization_endpoint ||
+    !server.token_endpoint ||
+    !server.jwks_uri ||
+    !server.code_challenge_methods_supported?.includes('S256')
+  ) {
+    throw new Error('Issuer does not provide the required OIDC endpoints and PKCE S256');
+  }
+  for (const endpoint of [server.authorization_endpoint, server.token_endpoint, server.jwks_uri]) {
+    if (!safeURL(new URL(endpoint))) {
+      throw new Error('Issuer advertised an unsafe endpoint');
+    }
+  }
+  const scopes = [...new Set(['openid', ...(options.scopes ?? [])])];
+  return new OidcClient(
+    server,
+    server.authorization_endpoint,
+    { client_id: options.clientId },
+    redirect,
+    scopes.join(' '),
+    requestOptions,
+    auth,
+  );
+}
+
 class OidcClient implements Client {
   constructor(
     private readonly server: oauth.AuthorizationServer,
     private readonly authorizationEndpoint: string,
     private readonly client: oauth.Client,
-    private readonly redirectUri: string,
-    private readonly scopes: readonly string[],
+    private readonly redirect: URL,
+    private readonly scope: string,
+    private readonly requestOptions: { [oauth.allowInsecureRequests]: boolean },
     private readonly auth: oauth.ClientAuth,
   ) {}
-
-  /** Discover a trusted HTTPS issuer. An HTTP loopback issuer is allowed for local development. */
-  static async discover(options: ClientOptions, auth: oauth.ClientAuth): Promise<Client> {
-    const issuer = new URL(options.issuer);
-    const redirect = new URL(options.redirectUri);
-    if (
-      !options.clientId ||
-      issuer.username ||
-      issuer.password ||
-      issuer.search ||
-      issuer.hash ||
-      !secureOrLoopback(issuer) ||
-      !secureOrLoopback(redirect) ||
-      redirect.username ||
-      redirect.password ||
-      redirect.hash ||
-      responseParameters.some((key) => redirect.searchParams.has(key))
-    ) {
-      throw new TypeError('Invalid client configuration');
-    }
-    const requestOptions = { [oauth.allowInsecureRequests]: issuer.protocol === 'http:' };
-    const response = await oauth.discoveryRequest(issuer, requestOptions);
-    const server = await oauth.processDiscoveryResponse(issuer, response);
-    if (
-      !server.authorization_endpoint ||
-      !server.token_endpoint ||
-      !server.jwks_uri ||
-      !server.code_challenge_methods_supported?.includes('S256')
-    ) {
-      throw new Error('Issuer does not provide the required OIDC endpoints and PKCE S256');
-    }
-    for (const endpoint of [
-      server.authorization_endpoint,
-      server.token_endpoint,
-      server.jwks_uri,
-    ]) {
-      const url = new URL(endpoint);
-      if (!secureOrLoopback(url) || url.username || url.password || url.hash) {
-        throw new Error('Issuer advertised an unsafe endpoint');
-      }
-    }
-    const scopes = [...new Set(['openid', ...(options.scopes ?? [])])];
-    return new OidcClient(
-      server,
-      server.authorization_endpoint,
-      { client_id: options.clientId },
-      redirect.href,
-      scopes,
-      auth,
-    );
-  }
 
   /** Start a login. Persist the transaction securely before redirecting the browser. */
   async start(): Promise<LoginStart> {
@@ -119,9 +112,9 @@ class OidcClient implements Client {
     const url = new URL(this.authorizationEndpoint);
     const params = new URLSearchParams({
       client_id: this.client.client_id,
-      redirect_uri: this.redirectUri,
+      redirect_uri: this.redirect.href,
       response_type: 'code',
-      scope: this.scopes.join(' '),
+      scope: this.scope,
       state: transaction.state,
       nonce: transaction.nonce,
       code_challenge: await oauth.calculatePKCECodeChallenge(transaction.codeVerifier),
@@ -138,13 +131,11 @@ class OidcClient implements Client {
   /** Complete a login using the matching, securely stored, single-use transaction. */
   async complete(callback: string, transaction: LoginTransaction): Promise<LoginResult> {
     const actual = new URL(callback);
-    const expected = new URL(this.redirectUri);
+    const expected = this.redirect;
     if (
       actual.origin !== expected.origin ||
       actual.pathname !== expected.pathname ||
-      actual.hash ||
-      actual.username ||
-      actual.password ||
+      !safeURL(actual) ||
       !retainsQuery(actual.searchParams, expected.searchParams) ||
       !validProof(transaction.state) ||
       !validProof(transaction.nonce) ||
@@ -153,17 +144,14 @@ class OidcClient implements Client {
       throw new TypeError('Invalid login callback or transaction');
     }
     const params = oauth.validateAuthResponse(this.server, this.client, actual, transaction.state);
-    const requestOptions = {
-      [oauth.allowInsecureRequests]: new URL(this.server.issuer).protocol === 'http:',
-    };
     const response = await oauth.authorizationCodeGrantRequest(
       this.server,
       this.client,
       this.auth,
       params,
-      this.redirectUri,
+      this.redirect.href,
       transaction.codeVerifier,
-      requestOptions,
+      this.requestOptions,
     );
     const tokens = await oauth.processAuthorizationCodeResponse(
       this.server,
@@ -174,7 +162,7 @@ class OidcClient implements Client {
         requireIdToken: true,
       },
     );
-    await oauth.validateApplicationLevelSignature(this.server, response, requestOptions);
+    await oauth.validateApplicationLevelSignature(this.server, response, this.requestOptions);
     const claims = oauth.getValidatedIdTokenClaims(tokens);
     if (
       !claims ||
@@ -195,45 +183,35 @@ class OidcClient implements Client {
     ) {
       throw new TypeError('Invalid refresh request');
     }
-    const previous = {
-      iss: original.iss,
-      sub: original.sub,
-      aud: Array.isArray(original.aud) ? [...original.aud] : original.aud,
-      azp: original.azp,
-      nonce: original.nonce,
-      auth_time: original.auth_time,
-    };
-    const requestOptions = {
-      [oauth.allowInsecureRequests]: new URL(this.server.issuer).protocol === 'http:',
-    };
+    const { iss, sub, azp, nonce, auth_time } = original;
+    const audience = Array.isArray(original.aud) ? [...original.aud] : original.aud;
     const response = await oauth.refreshTokenGrantRequest(
       this.server,
       this.client,
       this.auth,
       refreshToken,
-      requestOptions,
+      this.requestOptions,
     );
     const tokens = await oauth.processRefreshTokenResponse(this.server, this.client, response);
     if (tokens.token_type !== 'bearer') throw new Error('Invalid token response');
-    if (tokens.id_token) {
-      await oauth.validateApplicationLevelSignature(this.server, response, requestOptions);
-      const claims = oauth.getValidatedIdTokenClaims(tokens);
-      if (
-        !claims ||
-        !validIdentity(claims, this.server.issuer, this.client.client_id) ||
-        claims.iss !== previous.iss ||
-        claims.sub !== previous.sub ||
-        !sameAudience(claims.aud, previous.aud) ||
-        claims.azp !== previous.azp ||
-        (claims.nonce !== undefined && claims.nonce !== previous.nonce) ||
-        (claims.auth_time !== undefined && claims.auth_time !== previous.auth_time)
-      ) {
-        throw new Error('Invalid refreshed identity');
-      }
+    if (!tokens.id_token) return { tokens };
 
-      return { tokens, claims };
+    await oauth.validateApplicationLevelSignature(this.server, response, this.requestOptions);
+    const claims = oauth.getValidatedIdTokenClaims(tokens);
+    if (
+      !claims ||
+      !validIdentity(claims, this.server.issuer, this.client.client_id) ||
+      claims.iss !== iss ||
+      claims.sub !== sub ||
+      !sameAudience(claims.aud, audience) ||
+      claims.azp !== azp ||
+      (claims.nonce !== undefined && claims.nonce !== nonce) ||
+      (claims.auth_time !== undefined && claims.auth_time !== auth_time)
+    ) {
+      throw new Error('Invalid refreshed identity');
     }
-    return { tokens };
+
+    return { tokens, claims };
   }
 }
 
@@ -250,14 +228,8 @@ function retainsQuery(actual: URLSearchParams, expected: URLSearchParams): boole
   return true;
 }
 
-export async function discoverClient(
-  options: ClientOptions,
-  auth: oauth.ClientAuth,
-): Promise<Client> {
-  return OidcClient.discover(options, auth);
-}
-
-function secureOrLoopback(url: URL): boolean {
+function safeURL(url: URL): boolean {
+  if (url.username || url.password || url.hash) return false;
   return (
     url.protocol === 'https:' ||
     (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
