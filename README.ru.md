@@ -16,8 +16,7 @@ Node.js 20.19+ и pnpm
 
 ```sh
 pnpm install --frozen-lockfile
-make ts/lib/check ts/format/check ts/lint/check ts/test/unit
-pnpm audit --prod
+make ts/check ts/test/unit ts/audit
 ```
 
 Лицензия: [Apache-2.0](LICENSE).

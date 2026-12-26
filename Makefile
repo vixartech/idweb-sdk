@@ -16,7 +16,7 @@ ts/typecheck:
 	pnpm exec tsc --noEmit --incremental false
 
 ts/biome/check:
-	pnpm exec biome check $(SOURCES)
+	pnpm exec biome check --error-on-warnings $(SOURCES)
 
 ts/biome/write:
 	pnpm exec biome check --write $(SOURCES)
@@ -31,7 +31,7 @@ ts/lint:
 	pnpm exec biome lint --write $(SOURCES)
 
 ts/lint/check:
-	pnpm exec biome lint $(SOURCES)
+	pnpm exec biome lint --error-on-warnings $(SOURCES)
 
 ts/build:
 	pnpm run build
