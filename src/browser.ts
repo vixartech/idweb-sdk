@@ -9,10 +9,12 @@ export async function beginLogin(
   storage: Storage = sessionStorage,
 ): Promise<string> {
   const { url, transaction } = await client.start();
+
   storage.setItem(
     prefix + transaction.state,
     JSON.stringify({ transaction, expiresAt: Date.now() + lifetime }),
   );
+
   return url;
 }
 
@@ -28,16 +30,19 @@ export async function finishLogin(
   if (values.length !== 1 || state === undefined || !/^[A-Za-z0-9_-]{43}$/.test(state)) {
     throw new Error('Invalid login state');
   }
+
   const key = prefix + state;
   const raw = storage.getItem(key);
   storage.removeItem(key);
   if (!raw) throw new Error('Login transaction not found');
+
   let saved: unknown;
   try {
     saved = JSON.parse(raw);
   } catch {
     throw new Error('Invalid login transaction');
   }
+
   const now = Date.now();
   if (
     !isSavedTransaction(saved) ||
@@ -47,6 +52,7 @@ export async function finishLogin(
   ) {
     throw new Error('Invalid or expired login transaction');
   }
+
   return client.complete(callback, saved.transaction);
 }
 
@@ -62,6 +68,7 @@ function isSavedTransaction(
     typeof record.transaction !== 'object'
   )
     return false;
+
   const transaction = record.transaction as Record<string, unknown>;
   return (
     typeof transaction.state === 'string' &&

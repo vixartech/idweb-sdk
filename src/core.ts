@@ -1,4 +1,5 @@
 import * as oauth from 'oauth4webapi';
+import { sameAudience, validIdentity } from './identity.js';
 
 const responseParameters = [
   'code',
@@ -63,6 +64,7 @@ export async function discoverClient(
   ) {
     throw new TypeError('Invalid client configuration');
   }
+
   const requestOptions = { [oauth.allowInsecureRequests]: issuer.protocol === 'http:' };
   const response = await oauth.discoveryRequest(issuer, requestOptions);
   const server = await oauth.processDiscoveryResponse(issuer, response);
@@ -74,11 +76,13 @@ export async function discoverClient(
   ) {
     throw new Error('Issuer does not provide the required OIDC endpoints and PKCE S256');
   }
+
   for (const endpoint of [server.authorization_endpoint, server.token_endpoint, server.jwks_uri]) {
     if (!safeURL(new URL(endpoint))) {
       throw new Error('Issuer advertised an unsafe endpoint');
     }
   }
+
   const scopes = [...new Set(['openid', ...(options.scopes ?? [])])];
   return new OidcClient(
     server,
@@ -109,6 +113,7 @@ class OidcClient implements Client {
       nonce: oauth.generateRandomNonce(),
       codeVerifier: oauth.generateRandomCodeVerifier(),
     };
+
     const url = new URL(this.authorizationEndpoint);
     const params = new URLSearchParams({
       client_id: this.client.client_id,
@@ -120,11 +125,13 @@ class OidcClient implements Client {
       code_challenge: await oauth.calculatePKCECodeChallenge(transaction.codeVerifier),
       code_challenge_method: 'S256',
     });
+
     for (const [key, value] of params) {
       if (url.searchParams.has(key))
         throw new Error('Authorization endpoint conflicts with request parameters');
       url.searchParams.append(key, value);
     }
+
     return { url: url.href, transaction };
   }
 
@@ -143,6 +150,7 @@ class OidcClient implements Client {
     ) {
       throw new TypeError('Invalid login callback or transaction');
     }
+
     const params = oauth.validateAuthResponse(this.server, this.client, actual, transaction.state);
     const response = await oauth.authorizationCodeGrantRequest(
       this.server,
@@ -153,6 +161,7 @@ class OidcClient implements Client {
       transaction.codeVerifier,
       this.requestOptions,
     );
+
     const tokens = await oauth.processAuthorizationCodeResponse(
       this.server,
       this.client,
@@ -185,6 +194,7 @@ class OidcClient implements Client {
     }
     const { iss, sub, azp, nonce, auth_time } = original;
     const audience = Array.isArray(original.aud) ? [...original.aud] : original.aud;
+
     const response = await oauth.refreshTokenGrantRequest(
       this.server,
       this.client,
@@ -238,35 +248,4 @@ function safeURL(url: URL): boolean {
 
 function validProof(value: string): boolean {
   return /^[A-Za-z0-9._~-]{43,128}$/.test(value);
-}
-
-function validIdentity(claims: oauth.IDToken, issuer: string, clientId: string): boolean {
-  if (
-    !claims ||
-    claims.iss !== issuer ||
-    typeof claims.sub !== 'string' ||
-    !claims.sub ||
-    typeof claims.iat !== 'number' ||
-    !Number.isFinite(claims.iat) ||
-    claims.iat > Date.now() / 1000 + 60 ||
-    (claims.azp !== undefined && claims.azp !== clientId) ||
-    (claims.nonce !== undefined && (typeof claims.nonce !== 'string' || !claims.nonce)) ||
-    (claims.auth_time !== undefined &&
-      (typeof claims.auth_time !== 'number' || !Number.isFinite(claims.auth_time)))
-  ) {
-    return false;
-  }
-  const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  return (
-    audience.length > 0 &&
-    audience.every((value) => typeof value === 'string' && value.length > 0) &&
-    audience.includes(clientId) &&
-    (audience.length === 1 || claims.azp === clientId)
-  );
-}
-
-function sameAudience(left: string | string[], right: string | string[]): boolean {
-  const a = new Set(Array.isArray(left) ? left : [left]);
-  const b = new Set(Array.isArray(right) ? right : [right]);
-  return a.size === b.size && [...a].every((audience) => b.has(audience));
 }
